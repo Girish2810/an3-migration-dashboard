@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ConMan add · AN3 Migration</title>
+  <style>
+    :root {
+      --bg: #12161c;
+      --panel: #1a212b;
+      --line: #2c3644;
+      --text: #e8eef6;
+      --muted: #8b9bb0;
+      --accent: #e8a54b;
+      --ok: #3dbe7a;
+      --bad: #e85d5d;
+      --mono: "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, monospace;
+      --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--sans);
+      color: var(--text);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #243044 0%, transparent 55%),
+        radial-gradient(900px 500px at 100% 0%, #2a2218 0%, transparent 45%),
+        var(--bg);
+    }
+    main { max-width: 720px; margin: 0 auto; padding: 48px 20px 64px; }
+    h1 { font-size: 1.65rem; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 8px; }
+    .sub { color: var(--muted); font-size: 0.95rem; line-height: 1.45; margin: 0 0 28px; }
+    .panel {
+      background: color-mix(in srgb, var(--panel) 92%, black);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 14px;
+    }
+    label {
+      display: block;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    input[type="email"], input[type="password"], textarea {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: #0e1218;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.95rem;
+      padding: 12px 14px;
+      outline: none;
+    }
+    textarea {
+      min-height: 110px;
+      resize: vertical;
+    }
+    input:focus, textarea:focus { border-color: var(--accent); }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin-top: 16px;
+    }
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 0.92rem;
+      text-transform: none;
+      letter-spacing: 0;
+      cursor: pointer;
+      margin: 0;
+      user-select: none;
+    }
+    .check input { accent-color: var(--accent); width: 16px; height: 16px; }
+    button {
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font: 600 0.92rem var(--sans);
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: wait; }
+    .primary { background: var(--accent); color: #1a1208; }
+    .ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+    .status {
+      margin-top: 16px;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .status .dot {
+      display: inline-block;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      margin-right: 8px;
+      background: var(--muted);
+      vertical-align: middle;
+    }
+    .status.ok .dot { background: var(--ok); }
+    .status.bad .dot { background: var(--bad); }
+    .log {
+      margin-top: 8px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #0b0f14;
+      min-height: 160px;
+      max-height: 48vh;
+      overflow: auto;
+      padding: 14px 16px;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #c9d4e3;
+    }
+    .log .ok { color: var(--ok); }
+    .log .bad { color: var(--bad); }
+    .log .meta { color: var(--muted); }
+    .hint { margin-top: 18px; color: var(--muted); font-size: 0.85rem; line-height: 1.5; }
+    a { color: var(--accent); }
+    code {
+      font-family: var(--mono);
+      font-size: 0.84em;
+      background: #0e1218;
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--line);
+    }
+    #gate {
+      position: fixed; inset: 0; z-index: 50;
+      display: grid; place-items: center;
+      background: rgba(8, 10, 14, 0.88);
+      backdrop-filter: blur(6px);
+    }
+    #gate .panel { width: min(400px, 92vw); margin: 0; }
+    #gate .err { color: var(--bad); font-size: 0.85rem; margin-top: 10px; min-height: 1.2em; }
+    #app { display: none; }
+    #app.show { display: block; }
+  </style>
+</head>
+<body>
+  <div id="gate">
+    <div class="panel">
+      <h1 style="font-size:1.25rem;margin:0 0 6px">AN3 ConMan</h1>
+      <p class="sub" style="margin-bottom:18px">Sign in with your Amagi email.</p>
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="username" placeholder="you@amagi.com" />
+      <div style="height:12px"></div>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" placeholder="shared team password" />
+      <div class="row">
+        <span style="flex:1"></span>
+        <button class="primary" type="button" id="login">Sign in</button>
+      </div>
+      <div class="err" id="gate-err"></div>
+    </div>
+  </div>
+
+  <main id="app">
+    <h1>Add Bolt ConMan entry</h1>
+    <p class="sub">
+      On <code>delivery-migration.now3.amagi.tv</code> (CDN).
+      Type a distribution id — kubectl runs on Girish’s registered backend.
+      <a href="/">← Migration dashboard</a>
+    </p>
+
+    <div class="panel">
+      <label for="ids">Distribution id(s)</label>
+      <textarea id="ids" placeholder="amg00207d4&#10;amg01868d3&#10;amg02189d6" spellcheck="false"></textarea>
+
+      <div class="row">
+        <label class="check">
+          <input type="checkbox" id="dry" checked />
+          Dry-run first (recommended)
+        </label>
+        <span style="flex:1"></span>
+        <button class="ghost" type="button" id="prep">Prepare binary</button>
+        <button class="primary" type="button" id="run">Run</button>
+      </div>
+      <div class="status" id="status"><span class="dot"></span>checking backend…</div>
+    </div>
+
+    <div class="log" id="log">Ready.</div>
+
+    <p class="hint">
+      Login: <code>@amagi.com</code> email + shared password.
+      If backend is offline, Girish needs to run <code>conman-ui/start-public.sh</code>.
+    </p>
+  </main>
+
+  <script>
+    const AUTH_KEY = "an3_conman_auth_v1";
+    const PASS = "letsmigrate";
+    const gateEl = document.getElementById("gate");
+    const appEl = document.getElementById("app");
+    const gateErr = document.getElementById("gate-err");
+    const emailEl = document.getElementById("email");
+    const passwordEl = document.getElementById("password");
+    const statusEl = document.getElementById("status");
+    const logEl = document.getElementById("log");
+    const idsEl = document.getElementById("ids");
+    const dryEl = document.getElementById("dry");
+    const runBtn = document.getElementById("run");
+    const prepBtn = document.getElementById("prep");
+
+    let apiBase = null; // "/api/conman" or "https://….trycloudflare.com/api"
+
+    function emailOk(email) {
+      const e = (email || "").trim().toLowerCase();
+      return e.endsWith("@amagi.com") && e.includes("@") && !e.startsWith("@");
+    }
+
+    function unlock() {
+      gateEl.style.display = "none";
+      appEl.classList.add("show");
+      resolveApiBase().then(refreshStatus);
+      setInterval(refreshStatus, 15000);
+    }
+
+    function tryLogin() {
+      const email = emailEl.value;
+      const password = passwordEl.value;
+      if (!emailOk(email)) {
+        gateErr.textContent = "Use your @amagi.com email";
+        return;
+      }
+      if (password !== PASS) {
+        gateErr.textContent = "Wrong password";
+        return;
+      }
+      sessionStorage.setItem(AUTH_KEY, JSON.stringify({ email: email.trim().toLowerCase(), t: Date.now() }));
+      unlock();
+    }
+
+    function apiUrl(path) {
+      const p = path.startsWith("/") ? path : "/" + path;
+      return apiBase + p;
+    }
+
+    async function resolveApiBase() {
+      // Prefer same-origin authenticated proxy (Lambda / local FastAPI).
+      try {
+        const r = await fetch("/api/conman/status", { credentials: "same-origin" });
+        if (r.status !== 404 && r.status !== 405) {
+          apiBase = "/api/conman";
+          return apiBase;
+        }
+      } catch (_) {}
+
+      // CDN today is GitHub Pages — read tunnel URL published by start-public.sh.
+      const candidates = [
+        "/conman-upstream.json",
+        "./conman-upstream.json",
+        "/an3-migration-dashboard/conman-upstream.json",
+      ];
+      for (const url of candidates) {
+        try {
+          const r = await fetch(url + "?t=" + Date.now(), { cache: "no-store" });
+          if (!r.ok) continue;
+          const j = await r.json();
+          const up = (j.upstream || "").replace(/\/$/, "");
+          if (up.startsWith("https://")) {
+            apiBase = up + "/api";
+            return apiBase;
+          }
+        } catch (_) {}
+      }
+      apiBase = "/api/conman";
+      return apiBase;
+    }
+
+    function setStatus(ok, text) {
+      statusEl.className = "status " + (ok ? "ok" : "bad");
+      statusEl.innerHTML = '<span class="dot"></span>' + text;
+    }
+
+    function appendLog(html) {
+      if (logEl.textContent === "Ready.") logEl.innerHTML = "";
+      logEl.innerHTML += html + "\n";
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    async function refreshStatus() {
+      if (!apiBase) return;
+      try {
+        const r = await fetch(apiUrl("/status"), { credentials: "same-origin" });
+        if (r.status === 401) {
+          setStatus(false, "login required (HTTP auth)");
+          return;
+        }
+        const j = await r.json();
+        if (r.status === 503 || j.upstream_ok === false) {
+          setStatus(false, j.error || "backend offline — Girish must run start-public.sh");
+          return;
+        }
+        if (!j.ok) {
+          setStatus(false, j.error || "backend not ready");
+          return;
+        }
+        setStatus(
+          true,
+          `backend online · pod ${j.pod || "?"} · ns ${j.namespace || "polaris"}`
+        );
+      } catch (e) {
+        setStatus(false, "cannot reach API (" + e.message + ")");
+      }
+    }
+
+    async function prepare() {
+      prepBtn.disabled = true;
+      appendLog('<span class="meta">Preparing binary in pod…</span>');
+      try {
+        const r = await fetch(apiUrl("/prepare"), {
+          method: "POST",
+          credentials: "same-origin",
+          body: "{}",
+        });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error || "prepare failed");
+        appendLog(`<span class="ok">OK</span> binary on ${j.pod}:${j.binary}`);
+        await refreshStatus();
+      } catch (e) {
+        appendLog(`<span class="bad">FAIL</span> ${e.message || e}`);
+      } finally {
+        prepBtn.disabled = false;
+      }
+    }
+
+    async function run() {
+      const distribution_ids = idsEl.value.trim();
+      if (!distribution_ids) {
+        appendLog('<span class="bad">Enter at least one distribution id</span>');
+        return;
+      }
+      runBtn.disabled = true;
+      prepBtn.disabled = true;
+      const dry_run = dryEl.checked;
+      appendLog(`<span class="meta">—— ${dry_run ? "DRY-RUN" : "APPLY"} ——</span>`);
+      try {
+        const r = await fetch(apiUrl("/run"), {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ distribution_ids, dry_run }),
+        });
+        const j = await r.json();
+        if (r.status === 503) {
+          appendLog(`<span class="bad">FAIL</span> ${escapeHtml(j.error || "backend offline")}`);
+          return;
+        }
+        for (const row of j.results || []) {
+          const head = `${row.distribution_id} (${row.amg_id || "?"})`;
+          if (row.ok) {
+            appendLog(`<span class="ok">OK</span> ${head}`);
+            if (row.url) appendLog(`  url: ${row.url}`);
+            if (row.stdout) appendLog(`  <span class="meta">${escapeHtml(row.stdout)}</span>`);
+          } else {
+            appendLog(`<span class="bad">FAIL</span> ${head}`);
+            appendLog(`  <span class="bad">${escapeHtml(row.error || row.stderr || "unknown error")}</span>`);
+          }
+        }
+      } catch (e) {
+        appendLog(`<span class="bad">FAIL</span> ${e.message || e}`);
+      } finally {
+        runBtn.disabled = false;
+        prepBtn.disabled = false;
+      }
+    }
+
+    document.getElementById("login").addEventListener("click", tryLogin);
+    passwordEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") tryLogin();
+    });
+    emailEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") passwordEl.focus();
+    });
+    runBtn.addEventListener("click", run);
+    prepBtn.addEventListener("click", prepare);
+    idsEl.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") run();
+    });
+
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(AUTH_KEY) || "null");
+      if (saved && emailOk(saved.email)) unlock();
+      else emailEl.focus();
+    } catch (_) {
+      emailEl.focus();
+    }
+  </script>
+</body>
+</html>

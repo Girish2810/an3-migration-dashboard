@@ -29,11 +29,22 @@ caddy run --config deploy/Caddyfile
 
 | | |
 |--|--|
-| URL | https://deliverymigration.now3.amagi.tv |
-| User | `migration` |
-| Password | value of `auth.password` in `config.yaml` (or `DASHBOARD_PASSWORD`) |
+| URL | https://delivery-migration.now3.amagi.tv |
+| ConMan | https://delivery-migration.now3.amagi.tv/conman |
+| Username | your `@amagi.com` email |
+| Password | `letsmigrate` (or `DASHBOARD_PASSWORD`) |
 
-Browser shows a login prompt (HTTP Basic Auth). Same user/password for everyone is fine for an internal tracker; rotate the password when someone leaves.
+Browser shows a login prompt (HTTP Basic Auth). Rotate the shared password when someone leaves.
+
+### ConMan backend (Girish, daily)
+
+After kubeconfig setup:
+
+```bash
+cd ~/Work/conman-ui && ./start-public.sh
+```
+
+That registers your laptop tunnel with the dashboard so `/conman` can kubectl into polaris.
 
 ## Temporary tunnel (no DNS yet)
 

@@ -49,8 +49,12 @@ class Config:
     server_port: int
     public_url: str
     auth_enabled: bool
+    auth_mode: str
+    auth_email_domain: str
     auth_username: str
     auth_password: str
+    conman_register_secret: str
+    conman_upstream: str
     claude_enabled: bool
     claude_model: str
     groq_api_key: str
@@ -76,6 +80,9 @@ class Config:
         auth_on = bool(auth.get("enabled", False))
         if os.environ.get("DASHBOARD_PASSWORD"):
             auth_on = True
+        auth_mode = str(auth.get("mode") or "basic").strip().lower()
+        auth_email_domain = str(auth.get("email_domain") or "amagi.com").strip().lower().lstrip("@")
+        conman = raw.get("conman") or {}
         # Lambda overrides: env vars take priority so /tmp paths work on Lambda
         db_path_override = os.environ.get("DB_PATH")
         oauth_token_override = os.environ.get("OAUTH_TOKEN_JSON")
@@ -111,8 +118,13 @@ class Config:
             server_port=int(server.get("port") or 8790),
             public_url=(server.get("public_url") or "").rstrip("/"),
             auth_enabled=auth_on and bool(auth_pass),
+            auth_mode=auth_mode,
+            auth_email_domain=auth_email_domain,
             auth_username=auth_user,
             auth_password=auth_pass,
+            conman_register_secret=os.environ.get("CONMAN_REGISTER_SECRET")
+            or str(conman.get("register_secret") or ""),
+            conman_upstream=os.environ.get("CONMAN_UPSTREAM") or str(conman.get("upstream") or "").rstrip("/"),
             claude_enabled=bool(claude.get("enabled", True)),
             claude_model=str(claude.get("model") or os.environ.get("CLAUDE_MODEL") or "haiku"),
             groq_api_key=os.environ.get("GROQ_API_KEY") or str(raw.get("groq", {}).get("api_key") or ""),

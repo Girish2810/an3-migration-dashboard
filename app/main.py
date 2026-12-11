@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -31,32 +31,48 @@ app.add_middleware(
 )
 
 
+def _auth_ok(user: str, password: str) -> bool:
+    import secrets as sec
+
+    if not sec.compare_digest(password, cfg.auth_password):
+        return False
+    user = (user or "").strip()
+    if cfg.auth_mode == "amagi_email":
+        domain = cfg.auth_email_domain or "amagi.com"
+        lower = user.lower()
+        return lower.endswith("@" + domain) and "@" in lower and not lower.startswith("@")
+    return sec.compare_digest(user, cfg.auth_username)
+
+
 @app.middleware("http")
 async def basic_auth_middleware(request, call_next):
     """Protect all routes including static files when auth is enabled."""
     if not cfg.auth_enabled:
         return await call_next(request)
-    if request.url.path == "/api/healthz":
+    path = request.url.path
+    if path == "/api/healthz":
         return await call_next(request)
+    # Operator tunnel registration uses a shared secret header (no browser Basic).
+    if path == "/api/conman/register-upstream":
+        return await call_next(request)
+
     header = request.headers.get("Authorization") or ""
     import base64
-    import secrets as sec
 
     ok = False
     if header.startswith("Basic "):
         try:
             raw = base64.b64decode(header[6:].encode("ascii")).decode("utf-8")
             user, _, password = raw.partition(":")
-            ok = sec.compare_digest(user, cfg.auth_username) and sec.compare_digest(
-                password, cfg.auth_password
-            )
+            ok = _auth_ok(user, password)
         except Exception:
             ok = False
     if not ok:
+        realm = "AN3 Migration (use @amagi.com email)"
         return Response(
-            content="Unauthorized",
+            content="Unauthorized - use your @amagi.com email and the shared password",
             status_code=401,
-            headers={"WWW-Authenticate": 'Basic realm="AN3 Migration Dashboard"'},
+            headers={"WWW-Authenticate": f'Basic realm="{realm}"'},
             media_type="text/plain",
         )
     return await call_next(request)
@@ -620,6 +636,94 @@ def nonhls_seed_distributions(body: BulkNonHlsDist) -> dict[str, Any]:
 
     succeeded = sum(1 for r in results if r["ok"])
     return {"results": results, "total": len(results), "succeeded": succeeded, "failed": len(results) - succeeded}
+
+
+# ── ConMan (UI + proxy to operator laptop tunnel) ─────────────────────────────
+
+CONMAN_UPSTREAM_FILE = ROOT / "data" / "conman_upstream.txt"
+
+
+def _conman_upstream() -> str:
+    env = (cfg.conman_upstream or "").strip().rstrip("/")
+    if env:
+        return env
+    try:
+        if CONMAN_UPSTREAM_FILE.exists():
+            return CONMAN_UPSTREAM_FILE.read_text(encoding="utf-8").strip().rstrip("/")
+    except Exception:
+        pass
+    return ""
+
+
+def _set_conman_upstream(url: str) -> None:
+    CONMAN_UPSTREAM_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CONMAN_UPSTREAM_FILE.write_text(url.strip().rstrip("/") + "\n", encoding="utf-8")
+
+
+class ConmanRegister(BaseModel):
+    upstream: str
+    secret: str = ""
+
+
+@app.post("/api/conman/register-upstream")
+def conman_register_upstream(body: ConmanRegister) -> dict[str, Any]:
+    """Called by Girish's start-public.sh to point /api/conman/* at his tunnel."""
+    import secrets as sec
+
+    expected = cfg.conman_register_secret or ""
+    if not expected or not sec.compare_digest(body.secret or "", expected):
+        raise HTTPException(status_code=403, detail="invalid register secret")
+    upstream = (body.upstream or "").strip().rstrip("/")
+    if not upstream.startswith("https://"):
+        raise HTTPException(status_code=400, detail="upstream must be https://…")
+    _set_conman_upstream(upstream)
+    return {"ok": True, "upstream": upstream}
+
+
+@app.api_route("/api/conman/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
+async def conman_proxy(path: str, request: Request) -> Response:
+    """Authenticated same-origin proxy → Girish laptop ConMan API."""
+    import requests as req_lib
+
+    if path == "register-upstream":
+        raise HTTPException(status_code=404, detail="use POST /api/conman/register-upstream")
+
+    upstream = _conman_upstream()
+    if not upstream:
+        return Response(
+            content='{"ok":false,"upstream_ok":false,"error":"ConMan backend offline — Girish must run start-public.sh"}',
+            status_code=503,
+            media_type="application/json",
+        )
+
+    target = f"{upstream}/api/{path}"
+    try:
+        body = await request.body()
+        headers = {"Content-Type": request.headers.get("content-type") or "application/json"}
+        r = req_lib.request(
+            method=request.method,
+            url=target,
+            params=list(request.query_params.multi_items()),
+            data=body if body else None,
+            headers=headers,
+            timeout=180,
+        )
+        return Response(
+            content=r.content,
+            status_code=r.status_code,
+            media_type=r.headers.get("content-type") or "application/json",
+        )
+    except Exception as exc:
+        return Response(
+            content=f'{{"ok":false,"upstream_ok":false,"error":"upstream unreachable: {exc}"}}',
+            status_code=503,
+            media_type="application/json",
+        )
+
+
+@app.get("/conman")
+def conman_page() -> FileResponse:
+    return FileResponse(STATIC / "conman.html")
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
