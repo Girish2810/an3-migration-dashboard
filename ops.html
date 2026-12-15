@@ -201,6 +201,23 @@
       out.scrollTop = out.scrollHeight;
     }
 
+    // localtunnel/ngrok show a browser interstitial unless these headers are set.
+    function tunnelHeaders(extra) {
+      return Object.assign({
+        "Bypass-Tunnel-Reminder": "true",
+        "ngrok-skip-browser-warning": "true",
+      }, extra || {});
+    }
+    function apiFetch(path, opts) {
+      const o = Object.assign({}, opts || {});
+      o.headers = tunnelHeaders(o.headers || {});
+      // Cross-origin tunnel: do not force same-origin cookies
+      if (apiBase && /^https?:\/\//i.test(apiBase)) {
+        delete o.credentials;
+      }
+      return fetch(apiUrl(path), o);
+    }
+
     async function resolveApiBase() {
       try {
         const r = await fetch("/api/ops/status", { credentials: "same-origin" });
@@ -212,12 +229,12 @@
           }
         }
       } catch (_) {}
-      // Prefer uncached raw/jsDelivr — CloudFront often serves a stale ops-upstream.json.
+      // Prefer fresh sources first — jsDelivr caches @main for hours/days.
       const candidates = [
-        "https://cdn.jsdelivr.net/gh/Girish2810/an3-migration-dashboard@main/ops-upstream.json",
         "https://raw.githubusercontent.com/Girish2810/an3-migration-dashboard/main/ops-upstream.json",
         "/ops-upstream.json",
         "./ops-upstream.json",
+        "https://cdn.jsdelivr.net/gh/Girish2810/an3-migration-dashboard@main/ops-upstream.json",
       ];
       for (const url of candidates) {
         try {
@@ -227,15 +244,25 @@
           const up = (j.upstream || "").replace(/\/$/, "");
           if (!up.startsWith("https://")) continue;
           try {
-            const s = await fetch(up + "/api/status", { cache: "no-store" });
+            const s = await fetch(up + "/api/status", {
+              cache: "no-store",
+              headers: tunnelHeaders(),
+            });
             if (!s.ok) continue;
+            const ct = s.headers.get("content-type") || "";
+            if (!ct.includes("application/json")) continue;
             await s.json();
           } catch (_) { continue; }
           apiBase = up + "/api";
           return apiBase;
         } catch (_) {}
       }
-      if (location.hostname.endsWith("trycloudflare.com")) {
+      if (
+        location.hostname.endsWith("trycloudflare.com") ||
+        location.hostname.endsWith("loca.lt") ||
+        location.hostname.endsWith("ngrok-free.app") ||
+        location.hostname.endsWith("ngrok.io")
+      ) {
         apiBase = location.origin + "/api";
         return apiBase;
       }
@@ -244,7 +271,7 @@
     }
     function apiUrl(path) {
       const p = path.startsWith("/") ? path : "/" + path;
-      return apiBase.replace(/\/$/, "") + p;
+      return (apiBase || "").replace(/\/$/, "") + p;
     }
 
     function specMatch(spec, args) {
@@ -477,7 +504,7 @@
 
     async function refreshStatus() {
       try {
-        const r = await fetch(apiUrl("/status"), { credentials: "same-origin" });
+        const r = await apiFetch("/status");
         const j = await r.json();
         if (j.ok) {
           setChip(document.getElementById("apiChip"), document.getElementById("apiChipText"), "ok",
@@ -509,9 +536,8 @@
       if (previewOnly) args.dry_run = "true";
       appendOut(`<span class="meta">—— ${current.name}${previewOnly ? " · preview" : ""} ——</span>`);
       try {
-        const r = await fetch(apiUrl("/run"), {
+        const r = await apiFetch("/run", {
           method: "POST",
-          credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ command: current.name, args, dry_run: !!previewOnly }),
         });
@@ -532,7 +558,7 @@
       await resolveApiBase();
       await loadAccounts();
       try {
-        const r = await fetch(apiUrl("/commands"), { credentials: "same-origin" });
+        const r = await apiFetch("/commands");
         const j = await r.json();
         commands = j.commands || [];
       } catch (_) { commands = []; }
