@@ -142,8 +142,8 @@
     const appEl = document.getElementById("app");
     const gateErr = document.getElementById("gate-err");
 
-    let apiBase = null; // "/api/ops" on CDN, or tunnel origin
-    let catalogBase = ""; // same-origin dashboard for accounts/channels
+    let apiBase = null; // "/api/ops" or "https://….trycloudflare.com/api"
+    let catalogBase = ""; // same-origin for sheet dropdowns when available
     let accountsCache = [];
     let channelsCache = [];
     let distsCache = [];
@@ -211,28 +211,55 @@
     }
 
     async function resolveApiBase() {
-      // Prefer same-origin proxy (delivery-migration /api/ops)
+      // 1) Same-origin proxy (Lambda / local FastAPI) — rare on CDN today.
       try {
         const r = await fetch("/api/ops/status", { credentials: "same-origin" });
-        if (r.ok || r.status === 503) {
-          apiBase = "/api/ops";
-          catalogBase = "";
-          return;
+        if (r.status !== 404 && r.status !== 405 && r.status !== 403) {
+          const ct = r.headers.get("content-type") || "";
+          if (ct.includes("application/json") || r.status === 503) {
+            apiBase = "/api/ops";
+            catalogBase = "";
+            return apiBase;
+          }
         }
       } catch (_) {}
-      // Tunnel serves UI+API together
-      if (location.protocol.startsWith("http") && !location.hostname.includes("amagi.tv") && !location.hostname.includes("github.io")) {
-        apiBase = location.origin;
-        catalogBase = "";
-        return;
+
+      // 2) CDN = GitHub Pages — read tunnel URL from start-public.sh (like ConMan).
+      const candidates = [
+        "/ops-upstream.json",
+        "./ops-upstream.json",
+        "/an3-migration-dashboard/ops-upstream.json",
+      ];
+      for (const url of candidates) {
+        try {
+          const r = await fetch(url + "?t=" + Date.now(), { cache: "no-store" });
+          if (!r.ok) continue;
+          const j = await r.json();
+          const up = (j.upstream || "").replace(/\/$/, "");
+          if (up.startsWith("https://")) {
+            apiBase = up + "/api";
+            catalogBase = "";
+            return apiBase;
+          }
+        } catch (_) {}
       }
+
+      // 3) Opened directly on the tunnel host.
+      if (location.hostname.endsWith("trycloudflare.com")) {
+        apiBase = location.origin + "/api";
+        catalogBase = "";
+        return apiBase;
+      }
+
       apiBase = "/api/ops";
       catalogBase = "";
+      return apiBase;
     }
 
     function apiUrl(path) {
       if (!apiBase) throw new Error("API not ready");
-      return apiBase.replace(/\/$/, "") + path;
+      const p = path.startsWith("/") ? path : "/" + path;
+      return apiBase.replace(/\/$/, "") + p;
     }
 
     async function loadAccounts() {
