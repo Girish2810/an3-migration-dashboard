@@ -212,13 +212,27 @@
           }
         }
       } catch (_) {}
-      for (const url of ["/ops-upstream.json", "./ops-upstream.json", "/an3-migration-dashboard/ops-upstream.json"]) {
+      // Prefer uncached raw/jsDelivr — CloudFront often serves a stale ops-upstream.json.
+      const candidates = [
+        "https://cdn.jsdelivr.net/gh/Girish2810/an3-migration-dashboard@main/ops-upstream.json",
+        "https://raw.githubusercontent.com/Girish2810/an3-migration-dashboard/main/ops-upstream.json",
+        "/ops-upstream.json",
+        "./ops-upstream.json",
+      ];
+      for (const url of candidates) {
         try {
-          const r = await fetch(url + "?t=" + Date.now(), { cache: "no-store" });
+          const r = await fetch(url + (url.includes("?") ? "&" : "?") + "t=" + Date.now(), { cache: "no-store" });
           if (!r.ok) continue;
           const j = await r.json();
           const up = (j.upstream || "").replace(/\/$/, "");
-          if (up.startsWith("https://")) { apiBase = up + "/api"; return apiBase; }
+          if (!up.startsWith("https://")) continue;
+          try {
+            const s = await fetch(up + "/api/status", { cache: "no-store" });
+            if (!s.ok) continue;
+            await s.json();
+          } catch (_) { continue; }
+          apiBase = up + "/api";
+          return apiBase;
         } catch (_) {}
       }
       if (location.hostname.endsWith("trycloudflare.com")) {
