@@ -229,16 +229,23 @@
           }
         }
       } catch (_) {}
-      // Prefer fresh sources first — jsDelivr caches @main for hours/days.
+      // Prefer fresh sources. Avoid jsDelivr/@main and raw.githubusercontent — both CDN-cache for minutes/hours.
       const candidates = [
-        "https://raw.githubusercontent.com/Girish2810/an3-migration-dashboard/main/ops-upstream.json",
-        "/ops-upstream.json",
-        "./ops-upstream.json",
-        "https://cdn.jsdelivr.net/gh/Girish2810/an3-migration-dashboard@main/ops-upstream.json",
+        // GitHub Contents API (least cached)
+        {
+          url: "https://api.github.com/repos/Girish2810/an3-migration-dashboard/contents/ops-upstream.json",
+          headers: { Accept: "application/vnd.github.raw", "User-Agent": "ops-desk" },
+        },
+        { url: "./ops-upstream.json" },
+        { url: "/ops-upstream.json" },
+        { url: "/an3-migration-dashboard/ops-upstream.json" },
+        { url: "https://raw.githubusercontent.com/Girish2810/an3-migration-dashboard/main/ops-upstream.json" },
+        { url: "https://cdn.jsdelivr.net/gh/Girish2810/an3-migration-dashboard@main/ops-upstream.json" },
       ];
-      for (const url of candidates) {
+      for (const c of candidates) {
         try {
-          const r = await fetch(url + (url.includes("?") ? "&" : "?") + "t=" + Date.now(), { cache: "no-store" });
+          const u = c.url + (c.url.includes("?") ? "&" : "?") + "t=" + Date.now();
+          const r = await fetch(u, { cache: "no-store", headers: c.headers || {} });
           if (!r.ok) continue;
           const j = await r.json();
           const up = (j.upstream || "").replace(/\/$/, "");
