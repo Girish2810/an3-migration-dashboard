@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ops Desk · AN3 Migration</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500&family=Sora:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --ink: #0f1a17; --panel: rgba(18, 36, 32, 0.88); --line: #2a4540; --text: #e7f2ee;
+      --muted: #8eaea5; --accent: #3ecf8e; --accent-ink: #062416; --warn: #e6b35a;
+      --bad: #e07070; --ok: #3ecf8e;
+      --sans: "Sora", sans-serif; --display: "Fraunces", Georgia, serif; --mono: "IBM Plex Mono", monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; color: var(--text); font-family: var(--sans);
+      background:
+        radial-gradient(900px 480px at 8% -8%, #1e4a3c 0%, transparent 55%),
+        radial-gradient(700px 420px at 100% 0%, #1a332c 0%, transparent 50%),
+        linear-gradient(165deg, #0a1412 0%, #0f1c19 45%, #0c1614 100%);
+    }
+    #gate {
+      position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
+      background: rgba(6, 14, 12, 0.9); backdrop-filter: blur(6px);
+    }
+    #gate .panel { width: min(400px, 92vw); margin: 0; }
+    #gate .err { color: var(--bad); font-size: 0.85rem; margin-top: 10px; min-height: 1.2em; }
+    #app { display: none; } #app.show { display: block; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 32px 20px 64px; }
+    .brand { font-family: var(--display); font-size: clamp(1.9rem, 3.5vw, 2.5rem); margin: 0; letter-spacing: -0.03em; }
+    .brand em { font-style: normal; color: var(--accent); }
+    .lede { color: var(--muted); margin: 8px 0 0; max-width: 40rem; line-height: 1.5; font-size: 0.95rem; }
+    .lede a { color: var(--accent); }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 8px; padding: 6px 11px; border-radius: 999px;
+      border: 1px solid var(--line); background: rgba(10,20,18,.55); font-family: var(--mono); font-size: .7rem; color: var(--muted);
+    }
+    .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+    .chip.ok .dot { background: var(--ok); } .chip.bad .dot { background: var(--bad); } .chip.warn .dot { background: var(--warn); }
+    .layout { display: grid; grid-template-columns: 250px minmax(0,1fr); gap: 14px; margin-top: 22px; }
+    @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+    .nav, .panel {
+      border: 1px solid var(--line); background: var(--panel); backdrop-filter: blur(10px); border-radius: 14px; padding: 12px;
+    }
+    .nav { position: sticky; top: 14px; padding: 10px; }
+    .nav-label { font-size: .66rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 8px 10px 6px; }
+    .nav button {
+      width: 100%; text-align: left; border: 0; background: transparent; color: var(--text);
+      font: 500 .86rem var(--sans); padding: 9px 11px; border-radius: 10px; cursor: pointer; margin-bottom: 2px;
+    }
+    .nav button:hover { background: rgba(62,207,142,.08); }
+    .nav button.on { background: rgba(62,207,142,.16); color: var(--accent); }
+    .nav button small { display: block; color: var(--muted); font-weight: 400; font-size: .7rem; margin-top: 2px; }
+    .panel { padding: 18px; }
+    .panel h2 { margin: 0 0 4px; font-size: 1.12rem; }
+    .panel .desc { margin: 0 0 14px; color: var(--muted); font-size: .86rem; line-height: 1.45; }
+    .fields { display: grid; gap: 12px; }
+    label { display: block; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+    input, select, textarea {
+      width: 100%; border-radius: 10px; border: 1px solid var(--line); background: #0a1412; color: var(--text);
+      font-family: var(--mono); font-size: .88rem; padding: 10px 12px; outline: none;
+    }
+    select option { background: #0a1412; }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+    .check { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: .86rem; text-transform: none; letter-spacing: 0; cursor: pointer; margin: 0; }
+    .check input { accent-color: var(--accent); }
+    button.primary, button.ghost { border-radius: 10px; padding: 10px 16px; font: 600 .88rem var(--sans); cursor: pointer; }
+    button.primary { border: 0; background: var(--accent); color: var(--accent-ink); }
+    button.primary:disabled { opacity: .5; cursor: wait; }
+    button.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+    .out {
+      margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; background: #0a1412;
+      min-height: 200px; max-height: 48vh; overflow: auto; padding: 14px 16px;
+      font-family: var(--mono); font-size: .76rem; white-space: pre-wrap; word-break: break-word; color: #c9ddd6;
+    }
+    .out .ok { color: var(--ok); } .out .bad { color: var(--bad); } .out .meta { color: var(--muted); }
+    .hint { margin-top: 14px; color: var(--muted); font-size: .8rem; line-height: 1.5; }
+    code { font-family: var(--mono); font-size: .84em; background: #0a1412; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); }
+    .hidden { display: none !important; }
+    .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 640px) { .duo { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div id="gate">
+    <div class="panel">
+      <h1 style="font-family:var(--display);font-size:1.35rem;margin:0 0 6px">AN3 Ops Desk</h1>
+      <p class="desc" style="margin-bottom:16px">Sign in with your Amagi email (same as ConMan).</p>
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="username" placeholder="you@amagi.com" />
+      <div style="height:12px"></div>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" placeholder="shared team password" />
+      <div class="row"><span style="flex:1"></span><button class="primary" type="button" id="login">Sign in</button></div>
+      <div class="err" id="gate-err"></div>
+    </div>
+  </div>
+
+  <div id="app">
+    <div class="wrap">
+      <h1 class="brand">Ops <em>Desk</em></h1>
+      <p class="lede">
+        On <code>delivery-migration.now3.amagi.tv/ops</code> — same auth as ConMan, different path.
+        AWS runs on the polaris worker (IRSA). <a href="/">← Migration dashboard</a>
+      </p>
+      <div class="chips">
+        <div class="chip" id="apiChip"><span class="dot"></span><span id="apiChipText">backend…</span></div>
+        <div class="chip" id="awsChip"><span class="dot"></span><span id="awsChipText">AWS via worker</span></div>
+      </div>
+
+      <div class="layout">
+        <nav class="nav" id="nav"><div class="nav-label">Actions</div></nav>
+        <section class="panel">
+          <h2 id="title">Select</h2>
+          <p class="desc" id="desc">Pick an action.</p>
+          <div class="fields" id="fields"></div>
+          <div class="row">
+            <label class="check" id="dryWrap"><input type="checkbox" id="dry" checked /> Dry-run</label>
+            <span style="flex:1"></span>
+            <button class="ghost" type="button" id="clearOut">Clear</button>
+            <button class="primary" type="button" id="run">Run</button>
+          </div>
+          <div class="out" id="out">Ready.</div>
+          <p class="hint">
+            Girish daily: kubeconfig → <code>cd ~/Work/ops-desk && ./start-public.sh</code> (registers tunnel like ConMan).<br />
+            No laptop AWS keys — MediaLive / MediaConnect use worker IRSA.
+          </p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const AUTH_KEY = "an3_ops_auth_v1";
+    const PASS = "letsmigrate";
+    const gateEl = document.getElementById("gate");
+    const appEl = document.getElementById("app");
+    const gateErr = document.getElementById("gate-err");
+
+    let apiBase = null; // "/api/ops" on CDN, or tunnel origin
+    let catalogBase = ""; // same-origin dashboard for accounts/channels
+    let accountsCache = [];
+    let channelsCache = [];
+    let distsCache = [];
+
+    const ACTIONS = [
+      { id: "cluster", label: "Cluster versions", blurb: "Polaris image tags", desc: "Deployment image tags in polaris ns.", fields: [], dry: false, catalog: false },
+      { id: "delivery.get", label: "Get delivery", blurb: "By distribution", desc: "Fetch delivery via polaris RO.", fields: ["account", "distribution"], dry: false, catalog: true },
+      { id: "channel.distributions", label: "List deliveries", blurb: "By channel", desc: "List distributions for a channel.", fields: ["account", "channel"], dry: false, catalog: true },
+      { id: "playouts.list", label: "List playouts", blurb: "By channel", desc: "List playouts (bolt / seed ids).", fields: ["account", "channel"], dry: false, catalog: true },
+      { id: "delivery.stage", label: "Stage for Polaris", blurb: "managed_by + ready", desc: "Stage one or more deliveries.", fields: ["account", "distribution_multi"], dry: true, catalog: true },
+      { id: "delivery.go_live", label: "Go live", blurb: "State → live", desc: "Take a delivery live.", fields: ["account", "distribution"], dry: true, catalog: true },
+      { id: "delivery.stop", label: "Stop delivery", blurb: "State → stopping", desc: "Stop a live delivery.", fields: ["account", "distribution"], dry: true, catalog: true },
+      { id: "delivery.patch_nm", label: "Patch playback URL", blurb: "non_monetized_url", desc: "Update playback URL only.", fields: ["account", "distribution", "nm_url"], dry: true, catalog: true },
+      { id: "medialive.describe", label: "MediaLive describe", blurb: "Worker IRSA", desc: "Describe channel (aws on polaris worker).", fields: ["ml_id"], dry: false, catalog: false },
+      { id: "medialive.start", label: "MediaLive start", blurb: "Start channel", desc: "Start MediaLive via worker IRSA.", fields: ["ml_id"], dry: true, catalog: false },
+      { id: "medialive.stop", label: "MediaLive stop", blurb: "Stop channel", desc: "Stop MediaLive via worker IRSA.", fields: ["ml_id"], dry: true, catalog: false },
+      { id: "medialive.captions", label: "ML English captions", blurb: "Embedded on outputs", desc: "Add English embedded captions to all outputs (stop/update/start if needed).", fields: ["ml_id"], dry: true, catalog: false },
+      { id: "mediaconnect.describe", label: "MediaConnect flow", blurb: "Worker IRSA", desc: "Describe flow by ARN via worker.", fields: ["flow_arn"], dry: false, catalog: false },
+    ];
+
+    let current = ACTIONS[0];
+
+    function emailOk(email) {
+      const e = (email || "").trim().toLowerCase();
+      return e.endsWith("@amagi.com") && e.includes("@") && !e.startsWith("@");
+    }
+
+    function unlock() {
+      gateEl.style.display = "none";
+      appEl.classList.add("show");
+      boot();
+    }
+
+    function trySession() {
+      try {
+        const s = JSON.parse(localStorage.getItem(AUTH_KEY) || "null");
+        if (s && emailOk(s.email) && s.pass === PASS) { unlock(); return true; }
+      } catch (_) {}
+      return false;
+    }
+
+    document.getElementById("login").onclick = () => {
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+      if (!emailOk(email)) { gateErr.textContent = "Use your @amagi.com email"; return; }
+      if (password !== PASS) { gateErr.textContent = "Wrong password"; return; }
+      localStorage.setItem(AUTH_KEY, JSON.stringify({ email: email.trim().toLowerCase(), pass: PASS }));
+      unlock();
+    };
+
+    function esc(s) {
+      return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    }
+
+    function setChip(el, textEl, kind, text) {
+      el.className = "chip " + kind;
+      textEl.textContent = text;
+    }
+
+    function appendOut(html) {
+      const out = document.getElementById("out");
+      if (out.textContent === "Ready.") out.innerHTML = "";
+      out.innerHTML += html + "\n";
+      out.scrollTop = out.scrollHeight;
+    }
+
+    async function resolveApiBase() {
+      // Prefer same-origin proxy (delivery-migration /api/ops)
+      try {
+        const r = await fetch("/api/ops/status", { credentials: "same-origin" });
+        if (r.ok || r.status === 503) {
+          apiBase = "/api/ops";
+          catalogBase = "";
+          return;
+        }
+      } catch (_) {}
+      // Tunnel serves UI+API together
+      if (location.protocol.startsWith("http") && !location.hostname.includes("amagi.tv") && !location.hostname.includes("github.io")) {
+        apiBase = location.origin;
+        catalogBase = "";
+        return;
+      }
+      apiBase = "/api/ops";
+      catalogBase = "";
+    }
+
+    function apiUrl(path) {
+      if (!apiBase) throw new Error("API not ready");
+      return apiBase.replace(/\/$/, "") + path;
+    }
+
+    async function loadAccounts() {
+      try {
+        const r = await fetch(catalogBase + "/api/accounts", { credentials: "same-origin" });
+        if (!r.ok) return;
+        const j = await r.json();
+        accountsCache = j.accounts || [];
+      } catch (_) { accountsCache = []; }
+    }
+
+    async function loadChannels(amgId) {
+      channelsCache = [];
+      if (!amgId) return;
+      try {
+        const r = await fetch(catalogBase + `/api/catalog/channels?amg_id=${encodeURIComponent(amgId)}`, { credentials: "same-origin" });
+        if (!r.ok) return;
+        const j = await r.json();
+        channelsCache = j.channels || [];
+      } catch (_) {}
+    }
+
+    async function loadDists(amgId, channelId) {
+      distsCache = [];
+      const q = new URLSearchParams();
+      if (amgId) q.set("amg_id", amgId);
+      if (channelId) q.set("channel_id", channelId);
+      try {
+        const r = await fetch(catalogBase + `/api/catalog/distributions?${q}`, { credentials: "same-origin" });
+        if (!r.ok) return;
+        const j = await r.json();
+        distsCache = j.distributions || [];
+      } catch (_) {}
+    }
+
+    function fillSelect(sel, items, valueKey, labelFn, placeholder) {
+      sel.innerHTML = "";
+      const opt0 = document.createElement("option");
+      opt0.value = "";
+      opt0.textContent = placeholder;
+      sel.appendChild(opt0);
+      for (const it of items) {
+        const o = document.createElement("option");
+        o.value = it[valueKey] || "";
+        o.textContent = labelFn(it);
+        sel.appendChild(o);
+      }
+    }
+
+    function renderFields() {
+      const fieldsEl = document.getElementById("fields");
+      fieldsEl.innerHTML = "";
+      const need = current.fields || [];
+
+      if (need.includes("account") || need.includes("channel") || need.includes("distribution") || need.includes("distribution_multi")) {
+        const duo = document.createElement("div");
+        duo.className = "duo";
+        duo.innerHTML = `
+          <div>
+            <label for="f_account">Account</label>
+            <select id="f_account"></select>
+          </div>
+          <div>
+            <label for="f_channel">Channel</label>
+            <select id="f_channel"></select>
+          </div>`;
+        fieldsEl.appendChild(duo);
+        fillSelect(
+          document.getElementById("f_account"),
+          accountsCache.filter((a) => a.amg_id),
+          "amg_id",
+          (a) => `${a.amg_id} · ${a.account_name || ""}`,
+          "Select account…"
+        );
+        fillSelect(document.getElementById("f_channel"), [], "channel_id", (c) => c.channel_id, "Select channel…");
+
+        document.getElementById("f_account").onchange = async (e) => {
+          const amg = e.target.value;
+          await loadChannels(amg);
+          fillSelect(
+            document.getElementById("f_channel"),
+            channelsCache,
+            "channel_id",
+            (c) => `${c.channel_id}${c.channel_name ? " · " + c.channel_name : ""}`,
+            "Select channel…"
+          );
+          if (need.includes("distribution") || need.includes("distribution_multi")) {
+            await loadDists(amg, "");
+            refreshDistSelect();
+          }
+        };
+        document.getElementById("f_channel").onchange = async (e) => {
+          const amg = document.getElementById("f_account").value;
+          await loadDists(amg, e.target.value);
+          refreshDistSelect();
+        };
+      }
+
+      if (need.includes("distribution") || need.includes("distribution_multi")) {
+        const wrap = document.createElement("div");
+        if (need.includes("distribution_multi")) {
+          wrap.innerHTML = `<label for="f_distribution">Delivery ID(s)</label>
+            <textarea id="f_distribution" placeholder="pick below or paste amg…d…"></textarea>
+            <label for="f_dist_pick" style="margin-top:8px">Or pick from sheet</label>
+            <select id="f_dist_pick"></select>`;
+        } else {
+          wrap.innerHTML = `<label for="f_distribution">Delivery ID</label>
+            <select id="f_distribution"></select>
+            <input id="f_distribution_manual" type="text" placeholder="or type amg…d…" style="margin-top:8px" />`;
+        }
+        fieldsEl.appendChild(wrap);
+        refreshDistSelect();
+        const pick = document.getElementById("f_dist_pick");
+        if (pick) {
+          pick.onchange = () => {
+            const ta = document.getElementById("f_distribution");
+            if (pick.value) ta.value = (ta.value ? ta.value + "\n" : "") + pick.value;
+          };
+        }
+      }
+
+      if (need.includes("nm_url")) {
+        const wrap = document.createElement("div");
+        wrap.innerHTML = `<label for="f_nm">Playback URL</label><input id="f_nm" type="text" placeholder="https://….m3u8" />`;
+        fieldsEl.appendChild(wrap);
+      }
+      if (need.includes("ml_id")) {
+        const wrap = document.createElement("div");
+        wrap.innerHTML = `<label for="f_ml">MediaLive channel ID</label><input id="f_ml" type="text" placeholder="5380458" />`;
+        fieldsEl.appendChild(wrap);
+      }
+      if (need.includes("flow_arn")) {
+        const wrap = document.createElement("div");
+        wrap.innerHTML = `<label for="f_flow">Flow ARN</label><input id="f_flow" type="text" placeholder="arn:aws:mediaconnect:us-east-1:…:flow:1:…" />`;
+        fieldsEl.appendChild(wrap);
+      }
+    }
+
+    function refreshDistSelect() {
+      const multi = current.fields.includes("distribution_multi");
+      const sel = document.getElementById(multi ? "f_dist_pick" : "f_distribution");
+      if (!sel || sel.tagName !== "SELECT") return;
+      fillSelect(
+        sel,
+        distsCache,
+        "distribution_id",
+        (d) => `${d.distribution_id} · ${d.platform || d.platform_id || ""}`,
+        "Select delivery…"
+      );
+    }
+
+    function selectAction(action) {
+      current = action;
+      document.getElementById("title").textContent = action.label;
+      document.getElementById("desc").textContent = action.desc;
+      document.getElementById("dryWrap").classList.toggle("hidden", !action.dry);
+      document.getElementById("dry").checked = true;
+      document.querySelectorAll("#nav button[data-id]").forEach((b) => b.classList.toggle("on", b.dataset.id === action.id));
+      renderFields();
+    }
+
+    function collectArgs() {
+      const args = {};
+      const acc = document.getElementById("f_account");
+      const ch = document.getElementById("f_channel");
+      if (acc && acc.value) args.account_id = acc.value;
+      if (ch && ch.value) args.channel_id = ch.value;
+
+      if (current.fields.includes("distribution_multi")) {
+        const ta = document.getElementById("f_distribution");
+        if (ta && ta.value.trim()) args.distribution_ids = ta.value.trim();
+      } else if (current.fields.includes("distribution")) {
+        const sel = document.getElementById("f_distribution");
+        const man = document.getElementById("f_distribution_manual");
+        args.distribution_id = (man && man.value.trim()) || (sel && sel.value) || "";
+      }
+      const nm = document.getElementById("f_nm");
+      if (nm && nm.value.trim()) args.non_monetized_url = nm.value.trim();
+      const ml = document.getElementById("f_ml");
+      if (ml && ml.value.trim()) args.channel_id = ml.value.trim(); // MediaLive channel id field
+      // conflict: ML uses channel_id for ML id; polaris channel also uses channel_id
+      // For ML actions, fields are only ml_id — overwrite intentionally.
+      if (current.fields.includes("ml_id") && ml) args.channel_id = ml.value.trim();
+      const flow = document.getElementById("f_flow");
+      if (flow && flow.value.trim()) args.flow_arn = flow.value.trim();
+      if (current.dry) args.dry_run = document.getElementById("dry").checked;
+      return args;
+    }
+
+    async function refreshStatus() {
+      try {
+        const r = await fetch(apiUrl("/status"), { credentials: "same-origin" });
+        const j = await r.json();
+        if (j.ok) {
+          setChip(document.getElementById("apiChip"), document.getElementById("apiChipText"), "ok",
+            `ns ${j.namespace || "polaris"} · worker ${j.worker_pod || "—"}`);
+          setChip(document.getElementById("awsChip"), document.getElementById("awsChipText"), "ok",
+            `AWS via worker IRSA · ${j.region || "us-east-1"}`);
+        } else {
+          setChip(document.getElementById("apiChip"), document.getElementById("apiChipText"), "bad",
+            j.error || j.worker_error || "backend offline — run ops-desk/start-public.sh");
+          setChip(document.getElementById("awsChip"), document.getElementById("awsChipText"), "warn", "AWS via worker (when online)");
+        }
+      } catch (e) {
+        setChip(document.getElementById("apiChip"), document.getElementById("apiChipText"), "bad", "backend offline");
+      }
+    }
+
+    async function run() {
+      const btn = document.getElementById("run");
+      btn.disabled = true;
+      const args = collectArgs();
+      appendOut(`<span class="meta">—— ${current.id}${args.dry_run ? " · dry-run" : ""} ——</span>`);
+      try {
+        const r = await fetch(apiUrl("/run"), {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: current.id, args }),
+        });
+        const j = await r.json();
+        if (!j.ok && j.error) appendOut(`<span class="bad">FAIL</span> ${esc(j.error)}`);
+        else {
+          appendOut(`<span class="ok">OK</span>`);
+          appendOut(esc(JSON.stringify(j, null, 2)));
+        }
+      } catch (e) {
+        appendOut(`<span class="bad">FAIL</span> ${esc(e.message || e)}`);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function buildNav() {
+      const nav = document.getElementById("nav");
+      for (const a of ACTIONS) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.dataset.id = a.id;
+        b.innerHTML = `${esc(a.label)}<small>${esc(a.blurb)}</small>`;
+        b.onclick = () => selectAction(a);
+        nav.appendChild(b);
+      }
+    }
+
+    async function boot() {
+      await resolveApiBase();
+      await loadAccounts();
+      buildNav();
+      selectAction(ACTIONS[0]);
+      document.getElementById("run").onclick = run;
+      document.getElementById("clearOut").onclick = () => { document.getElementById("out").textContent = "Ready."; };
+      refreshStatus();
+      setInterval(refreshStatus, 15000);
+    }
+
+    if (!trySession()) {
+      /* stay on gate */
+    }
+  </script>
+</body>
+</html>
