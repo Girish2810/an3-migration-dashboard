@@ -214,7 +214,32 @@
     const runBtn = document.getElementById("run");
     const prepBtn = document.getElementById("prep");
 
-    let apiBase = null; // "/api/conman" or "https://….trycloudflare.com/api"
+    let apiBase = null; // "/api/conman" or "https://….loca.lt/api"
+
+    // localtunnel/ngrok return an HTML interstitial to browsers unless these are set.
+    function tunnelHeaders(extra) {
+      return Object.assign({
+        "Bypass-Tunnel-Reminder": "true",
+        "ngrok-skip-browser-warning": "true",
+      }, extra || {});
+    }
+
+    function apiFetch(path, opts) {
+      const o = Object.assign({}, opts || {});
+      o.headers = tunnelHeaders(o.headers || {});
+      // Cross-origin tunnel: do not force same-origin cookies (breaks ACAO *)
+      if (apiBase && /^https?:\/\//i.test(apiBase)) delete o.credentials;
+      return fetch(apiUrl(path), o);
+    }
+
+    async function readJson(r) {
+      const ct = r.headers.get("content-type") || "";
+      const text = await r.text();
+      if (!ct.includes("application/json")) {
+        throw new Error("API returned HTML (tunnel reminder or wrong URL)");
+      }
+      return JSON.parse(text);
+    }
 
     function emailOk(email) {
       const e = (email || "").trim().toLowerCase();
@@ -249,31 +274,41 @@
     }
 
     async function resolveApiBase() {
-      // Prefer same-origin authenticated proxy (Lambda / local FastAPI).
+      // Prefer same-origin authenticated proxy (Lambda / local FastAPI) only when it is JSON.
       try {
         const r = await fetch("/api/conman/status", { credentials: "same-origin" });
-        if (r.status !== 404 && r.status !== 405) {
+        const ct = r.headers.get("content-type") || "";
+        if (r.status !== 404 && r.status !== 405 && r.status !== 403 && ct.includes("application/json")) {
           apiBase = "/api/conman";
           return apiBase;
         }
       } catch (_) {}
 
-      // CDN today is GitHub Pages — read tunnel URL published by start-public.sh.
+      // Prefer the least-cached copy of the tunnel URL published by start-public.sh.
       const candidates = [
-        "/conman-upstream.json",
-        "./conman-upstream.json",
-        "/an3-migration-dashboard/conman-upstream.json",
+        {
+          url: "https://api.github.com/repos/Girish2810/an3-migration-dashboard/contents/conman-upstream.json",
+          headers: { Accept: "application/vnd.github.raw", "User-Agent": "conman" },
+        },
+        { url: "/conman-upstream.json" },
+        { url: "./conman-upstream.json" },
+        { url: "/an3-migration-dashboard/conman-upstream.json" },
+        { url: "https://raw.githubusercontent.com/Girish2810/an3-migration-dashboard/main/conman-upstream.json" },
       ];
-      for (const url of candidates) {
+      for (const c of candidates) {
         try {
-          const r = await fetch(url + "?t=" + Date.now(), { cache: "no-store" });
+          const u = c.url + (c.url.includes("?") ? "&" : "?") + "t=" + Date.now();
+          const r = await fetch(u, { cache: "no-store", headers: c.headers || {} });
           if (!r.ok) continue;
           const j = await r.json();
           const up = (j.upstream || "").replace(/\/$/, "");
-          if (up.startsWith("https://")) {
-            apiBase = up + "/api";
-            return apiBase;
-          }
+          if (!up.startsWith("https://")) continue;
+          const s = await fetch(up + "/api/status", { cache: "no-store", headers: tunnelHeaders() });
+          const ct = s.headers.get("content-type") || "";
+          if (!s.ok || !ct.includes("application/json")) continue;
+          await s.json();
+          apiBase = up + "/api";
+          return apiBase;
         } catch (_) {}
       }
       apiBase = "/api/conman";
@@ -301,12 +336,12 @@
     async function refreshStatus() {
       if (!apiBase) return;
       try {
-        const r = await fetch(apiUrl("/status"), { credentials: "same-origin" });
+        const r = await apiFetch("/status");
         if (r.status === 401) {
           setStatus(false, "login required (HTTP auth)");
           return;
         }
-        const j = await r.json();
+        const j = await readJson(r);
         if (r.status === 503 || j.upstream_ok === false) {
           setStatus(false, j.error || "backend offline — Girish must run start-public.sh");
           return;
@@ -328,12 +363,8 @@
       prepBtn.disabled = true;
       appendLog('<span class="meta">Preparing binary in pod…</span>');
       try {
-        const r = await fetch(apiUrl("/prepare"), {
-          method: "POST",
-          credentials: "same-origin",
-          body: "{}",
-        });
-        const j = await r.json();
+        const r = await apiFetch("/prepare", { method: "POST", body: "{}" });
+        const j = await readJson(r);
         if (!j.ok) throw new Error(j.error || "prepare failed");
         appendLog(`<span class="ok">OK</span> binary on ${j.pod}:${j.binary}`);
         await refreshStatus();
@@ -355,13 +386,12 @@
       const dry_run = dryEl.checked;
       appendLog(`<span class="meta">—— ${dry_run ? "DRY-RUN" : "APPLY"} ——</span>`);
       try {
-        const r = await fetch(apiUrl("/run"), {
+        const r = await apiFetch("/run", {
           method: "POST",
-          credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ distribution_ids, dry_run }),
         });
-        const j = await r.json();
+        const j = await readJson(r);
         if (r.status === 503) {
           appendLog(`<span class="bad">FAIL</span> ${escapeHtml(j.error || "backend offline")}`);
           return;
